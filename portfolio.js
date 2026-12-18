@@ -1,6 +1,6 @@
 const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],html=document.documentElement,motion=q('#motion'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
 let paused=html.classList.contains('still'),chapter=0,frameId=0,last=0,time=0;
-const scenes=[],parts=all('.chapter'),links=all('.tracker a'),dots=all('.panel .pin');
+const scenes=[];
 function setMotion(){
  html.classList.toggle('still',paused);
  motion.setAttribute('aria-label',paused?'Play motion':'Pause motion');
@@ -18,16 +18,19 @@ if('IntersectionObserver' in window){
  const obs=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){e.target.classList.add('arrive');obs.unobserve(e.target)}},{rootMargin:'0px 0px 40px'});
  all('.reveal').forEach(el=>obs.observe(el))
 }
-function readChapter(){
- if(!parts.length)return;
- let line=innerWidth<=720?(innerHeight+q('.panel').getBoundingClientRect().height)*.5:innerHeight*.51;
- let current=0;parts.forEach((p,i)=>{if(p.getBoundingClientRect().top<=line)current=i});
- if(chapter===current&&links[current].classList.contains('active'))return;
- chapter=current;
- [...links,...dots].forEach(a=>{let active=a.hash===(chapter?'#step'+(chapter-1):'#top');a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current')});
+
+const choices=all('.choices button'),answers=all('.answer'),pins=all('.pin');
+function choose(n){
+ if(!answers[n])return;
+ chapter=n+1;
+ choices.forEach((b,i)=>b.setAttribute('aria-pressed',String(n===i)));
+ pins.forEach((pin,i)=>{pin.classList.toggle('active',n===i);if(i===n)pin.setAttribute('aria-current','true');else pin.removeAttribute('aria-current')});
+ answers.forEach((a,i)=>a.hidden=i!==n);
  for(const s of scenes)s.enter=time;refresh()
 }
-if(parts.length){addEventListener('scroll',readChapter,{passive:true});addEventListener('resize',readChapter);readChapter()}
+choices.forEach((b,n)=>b.onclick=()=>choose(n));
+pins.forEach((b,n)=>b.onclick=e=>{e.preventDefault();choose(n)});
+if(choices.length)choose(Math.max(0,answers.findIndex(a=>'#'+a.id===location.hash)));
 if(q('.scene'))mountain(q('.scene'));
 const PI=Math.PI,TAU=PI*2,{sin,cos}=Math;
 function draw(s,t){
@@ -138,7 +141,7 @@ function tick(now){frameId=requestAnimationFrame(tick);if(now-last<30)return;tim
 }
 for(const canvas of all('canvas[data-kind]')){
  const s={canvas,ctx:canvas.getContext('2d'),kind:canvas.dataset.kind,enter:-2,visible:true};scenes.push(s);
- const size=()=>{const d=Math.min(2,devicePixelRatio);s.w=canvas.width=Math.round(canvas.clientWidth*d);s.h=canvas.height=Math.round(canvas.clientHeight*d);draw(s,paused?1.78:time)};
+ const size=()=>{const d=Math.min(2,devicePixelRatio);const w=canvas.parentElement.clientWidth,h=canvas.parentElement.clientHeight;if(!w||!h||w>6000||h>6000)return;s.w=canvas.width=Math.min(2000,Math.round(w*d));s.h=canvas.height=Math.min(2000,Math.round(h*d));draw(s,paused?1.78:time)};
  size();new ResizeObserver(size).observe(canvas);
  new IntersectionObserver(([e])=>{s.visible=e.isIntersecting;refresh()},{rootMargin:'100px'}).observe(canvas)
 }
@@ -205,3 +208,30 @@ function run(){
 resize();addEventListener('resize',resize,{passive:true});
 if('IntersectionObserver' in window)new IntersectionObserver(([e])=>{visible=e.isIntersecting;run()}).observe(q('.hero'));
 document.addEventListener('visibilitychange',run);addEventListener("pageshow",run);addEventListener("motion",run);run()}
+
+if(q('.fixed')){
+ const bar=q('.fixed'),menu=q('details'),summary=q('summary'),panels=all('.screen'),sections=[q('.hero'),...panels,q('.ending')];
+ document.addEventListener('click',e=>{if(!summary.contains(e.target))menu.open=false});
+ menu.addEventListener('focusout',e=>{if(e.relatedTarget&&!menu.contains(e.relatedTarget))menu.open=false});
+ addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.open){menu.open=false;summary.focus()}});
+ let waiting=false;
+ function layout(){
+  waiting=false;
+  const H=innerHeight,mid=bar.offsetHeight*.5;
+  let current=0;
+  sections.forEach((el,i)=>{
+   const r=el.getBoundingClientRect();
+   if(r.top<=mid)current=i;
+   if(!i||i===sections.length-1||r.top>H+10||r.bottom< -10)return;
+   const y=Math.min(1,Math.max(-1,r.top/H));
+   const distance=paused?0:Math.abs(y);
+   el.style.setProperty('--drift',(paused?0:-y*H*.23)+'px');
+   el.style.setProperty('--shrink',1-distance*.12);
+   el.style.setProperty('--alpha',Math.min(1,Math.max(.1,1.6-distance*1.65)));
+  });
+  bar.classList.toggle('night',[0,2,4].includes(current));bar.classList.toggle('frost',current===5);
+  all('.picker a').forEach((a,i)=>a.classList.toggle('active',i+1===current))
+ }
+ function queue(){if(!waiting){waiting=true;requestAnimationFrame(layout)}}
+ ['scroll','resize','pageshow','motion'].forEach(ev=>addEventListener(ev,queue,{passive:true}));layout()
+}
